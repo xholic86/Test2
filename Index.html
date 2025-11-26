@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>모바일 Cast 전송기</title>
+    
+    <script src="//www.gstatic.com/cv/js/sender/receiver.js?loadCastFramework=1"></script>
+    
+    <style>
+        body {
+            font-family: 'Suit', sans-serif;
+            background-color: #f0f0f0;
+            margin: 0;
+            padding: 20px;
+            text-align: center;
+        }
+        .container {
+            background-color: white;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        h2 { margin-top: 0; color: #333; }
+        
+        /* 입력창 스타일 크게 */
+        input[type="text"] {
+            width: 100%;
+            padding: 15px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 16px;
+            box-sizing: border-box; /* 패딩 포함 크기 계산 */
+        }
+
+        /* 버튼 공통 스타일 */
+        button {
+            width: 100%;
+            padding: 15px;
+            margin: 10px 0;
+            border: none;
+            border-radius: 8px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        /* 연결 버튼 (Google Cast 색상) */
+        #connectButton {
+            background-color: #4285F4;
+            color: white;
+        }
+        
+        /* 전송 버튼 */
+        #sendButton {
+            background-color: #0F9D58;
+            color: white;
+        }
+        #sendButton:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+
+        .status {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #666;
+        }
+        
+        /* 구글 기본 캐스트 버튼 숨김 (커스텀 버튼 사용 위함) */
+        google-cast-launcher {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>📺 모바일 영상 전송</h2>
+        
+        <div>
+            <label for="videoUrl" style="display:block; text-align:left; margin-bottom:5px; font-weight:bold;">동영상 주소 (URL)</label>
+            <input type="text" id="videoUrl" 
+                   value="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4" 
+                   placeholder="https://...">
+        </div>
+
+        <button id="connectButton" onclick="requestSession()">
+            📡 1. 크롬캐스트 연결하기
+        </button>
+
+        <button id="sendButton" onclick="loadMedia()" disabled>
+            ▶️ 2. TV로 전송 시작
+        </button>
+
+        <div id="statusMessage" class="status">
+            연결 버튼을 눌러 기기를 찾아보세요.
+        </div>
+    </div>
+
+    <script>
+        // * HALCON 스타일 주석 적용
+        
+        // * 앱 ID 설정 (기본 리시버)
+        const APPLICATION_ID = chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID;
+        const statusMessage = document.getElementById('statusMessage');
+        const sendButton = document.getElementById('sendButton');
+
+        // * Cast API 초기화 콜백
+        window['__onGCastApiAvailable'] = function(isAvailable) {
+            if (isAvailable) {
+                // * 컨텍스트 옵션 설정
+                cast.framework.CastContext.getInstance().setOptions({
+                    receiverApplicationId: APPLICATION_ID,
+                    autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+                });
+
+                // * 세션 상태 변경 리스너 등록
+                cast.framework.CastContext.getInstance().addEventListener(
+                    cast.framework.CastContextEventType.SESSION_STATE_CHANGED,
+                    onSessionStateChange
+                );
+            }
+        };
+
+        // * 사용자가 '연결하기' 버튼을 눌렀을 때 실행
+        function requestSession() {
+            // * 캐스트 기기 선택창을 강제로 띄움
+            cast.framework.CastContext.getInstance().requestSession().then(
+                function() { console.log('세션 요청 성공'); },
+                function(errorCode) { console.log('세션 요청 에러', errorCode); }
+            );
+        }
+
+        // * 연결 상태가 변할 때 실행되는 함수
+        function onSessionStateChange(event) {
+            const sessionState = event.sessionState;
+            
+            // * 연결 성공 시
+            if (sessionState === cast.framework.SessionState.SESSION_STARTED) {
+                sendButton.disabled = false;
+                statusMessage.textContent = '✅ 연결되었습니다. 전송 버튼을 누르세요.';
+                statusMessage.style.color = 'green';
+            } 
+            // * 연결 끊김 시
+            else {
+                sendButton.disabled = true;
+                statusMessage.textContent = '연결이 끊어졌습니다.';
+                statusMessage.style.color = '#666';
+            }
+        }
+
+        // * '전송 시작' 버튼을 눌렀을 때 실행
+        function loadMedia() {
+            const castSession = cast.framework.CastContext.getInstance().getCurrentSession();
+            const url = document.getElementById('videoUrl').value;
+
+            if (!castSession) {
+                alert('먼저 크롬캐스트를 연결해주세요!');
+                return;
+            }
+
+            // * 미디어 정보 객체 생성
+            const mediaInfo = new chrome.cast.media.MediaInfo(url, 'video/mp4');
+            const request = new chrome.cast.media.LoadRequest(mediaInfo);
+            request.autoplay = true;
+
+            // * 실제 전송 명령
+            castSession.loadMedia(request).then(
+                function() { statusMessage.textContent = '🚀 TV에서 재생 중...'; },
+                function(errorCode) { statusMessage.textContent = '전송 실패: ' + errorCode; }
+            );
+        }
+    </script>
+</body>
+</html>
